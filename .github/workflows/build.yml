@@ -1,4 +1,5 @@
-# Builds the UzeTracker SDL packages for Debian 13 (amd64), Windows, macOS and MS-DOS.
+# Builds the UzeTracker SDL packages: Debian 13 (amd64), Linux AppImage (x86_64), Windows,
+# macOS and MS-DOS.
 #
 # Every push and pull request builds them all: they are under "Artifacts" on the run's page.
 # Pushing a tag such as v1.3.0 also makes a release with the packages attached.
@@ -98,6 +99,90 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: uzetracker-sdl-debian13-amd64
+          path: dist/*
+          if-no-files-found: error
+
+  # built on an old system so that it also runs on older distributions; SDL is linked in
+  appimage:
+    name: Linux AppImage
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      TOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+      TOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+      RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+    steps:
+      - uses: actions/checkout@v7
+
+      # SDL loads the X11, Wayland and sound libraries of the user's system when it starts
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates cmake curl \
+            file git pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev \
+            libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev \
+            libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libegl1-mesa-dev \
+            libgles2-mesa-dev libdrm-dev libgbm-dev libdbus-1-dev libudev-dev
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DUZT_FETCH_SDL=ON -DUZT_SDL=3 \
+            "-DCMAKE_EXE_LINKER_FLAGS=-static-libstdc++ -static-libgcc"
+          cmake --build build -j "$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          app=$PWD/UzeTracker.AppDir
+          mkdir -p "$app/usr/bin" "$app/usr/share/uzetracker" "$app/usr/share/doc/uzetracker-sdl" dist
+          strip -o "$app/usr/bin/uzetracker" build/uzetracker
+          cp -R songs "$app/usr/share/uzetracker/"
+          cp README.md LICENSE "$app/usr/share/doc/uzetracker-sdl/"
+          cp third_party/rtmidi/LICENSE "$app/usr/share/doc/uzetracker-sdl/LICENSE.RtMidi"
+          ln -s usr/bin/uzetracker "$app/AppRun"
+          cat > "$app/uzetracker.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=UzeTracker SDL
+          Comment=Music tracker for the Uzebox
+          Exec=uzetracker %f
+          Icon=uzetracker
+          Terminal=false
+          Categories=AudioVideo;Audio;Music;
+          EOF
+          # an AppImage must have an icon: a small tracker pattern
+          cat > "$app/uzetracker.svg" <<EOF
+          <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 16 16">
+            <rect width="16" height="16" rx="2" fill="#000"/>
+            <path fill="#0000a8" d="M1 2h14v2H1zM1 8h14v2H1z"/>
+            <path fill="#e8e800" d="M1 5h14v.5H1z"/>
+            <path fill="#fff" d="M2 8.5h3v1H2zM9 8.5h2v1H9z"/>
+            <path fill="#a0a0c0" d="M6 6.3h2v1H6zM12 6.3h2v1h-2zM2 10.7h3v1H2zM12 10.7h2v1h-2zM6 12.9h2v1H6zM9 12.9h2v1H9z"/>
+          </svg>
+          EOF
+
+          curl -fsSL --retry 3 -o /tmp/appimagetool "$TOOL_URL"
+          curl -fsSL --retry 3 -o /tmp/runtime "$RUNTIME_URL"
+          printf '%s\n' "$TOOL_SHA256  /tmp/appimagetool" "$RUNTIME_SHA256  /tmp/runtime" | sha256sum -c
+          chmod +x /tmp/appimagetool
+          # containers have no FUSE, so the tool has to unpack itself
+          ARCH=x86_64 VERSION=$version APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool --no-appstream \
+            --runtime-file /tmp/runtime "$app" "dist/uzetracker-sdl-$version-x86_64.AppImage"
+
+      - name: Run the AppImage
+        run: |
+          app=$(echo dist/*.AppImage)
+          APPIMAGE_EXTRACT_AND_RUN=1 "$app" --no-midi songs/ORBIT.UZT --export-wav /tmp/orbit.wav
+          test -s /tmp/orbit.wav
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uzetracker-sdl-appimage-x86_64
           path: dist/*
           if-no-files-found: error
 
@@ -211,7 +296,7 @@ jobs:
 
   release:
     name: Release
-    needs: [debian, windows, macos, dos]
+    needs: [debian, appimage, windows, macos, dos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
