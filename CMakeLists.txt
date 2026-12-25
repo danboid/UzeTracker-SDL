@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-project(uzetracker-sdl VERSION 1.3.0 LANGUAGES C CXX)
+# The only place where the version is set: the program and the package names use it.
+project(uzetracker-sdl VERSION 1.3.1 LANGUAGES C CXX)
 
 set(UZT_SDL "AUTO" CACHE STRING "SDL version to use: 3, 2 or AUTO (3 if it is installed, else 2)")
 set_property(CACHE UZT_SDL PROPERTY STRINGS AUTO 3 2)
@@ -71,6 +72,7 @@ add_executable(uzetracker
   src/platform/main_sdl.c src/platform/fs.c src/platform/sound.cpp
   src/platform/midi_rt.cpp src/platform/patchload.cpp
   src/engine/UzeboxVoice.cpp src/engine/PatchParser.cpp)
+target_compile_definitions(uzetracker PRIVATE VERSION_STR="SDL ${PROJECT_VERSION}")
 
 if(DJGPP)
   set_target_properties(uzetracker PROPERTIES OUTPUT_NAME uzetrack SUFFIX .exe)

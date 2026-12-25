@@ -13,7 +13,7 @@
 #include "compat.h"
 #include "../platform/plat.h"
 
-#define VERSION_STR "SDL 1.3"
+/* VERSION_STR comes from CMakeLists.txt */
 
 /*---------------------------------------------------------------------------
  * Song geometry

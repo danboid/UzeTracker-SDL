@@ -324,9 +324,23 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # a tag that differs from the version in CMakeLists.txt makes no release
+  version:
+    name: Version matches the tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          version=$(sed -n 's/^project(.* VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but CMakeLists.txt has version $version"
+            exit 1
+          fi
+
   release:
     name: Release
-    needs: [debian, appimage, windows, macos, dos]
+    needs: [version, debian, appimage, windows, macos, dos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

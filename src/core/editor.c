@@ -197,9 +197,11 @@ static const char btn_txt[] PROGMEM =
 	" PLAY    \0 STOP    \0 EDIT     \0 PATTERN \0 RECORD  \0 DISK OP  \0"
 	" PATCH ED\0 POS +/- \0 UNDO     \0";
 
+#define TITLE "UZETRACKER " VERSION_STR
+
 void draw_frame(void){
 	ui_clear_rows(0,SCR_H);
-	ui_puts_P(1,0,PSTR("UZETRACKER " VERSION_STR ""),0);
+	ui_puts_P(1,0,PSTR(TITLE),0);
 	const char* l=lbl_panel;
 	for(u8 i=0;i<5;i++){
 		ui_puts_P(1,1+i,l,0);
@@ -266,7 +268,8 @@ void draw_panel(void){
 
 	ui_putc(32,5,rtm_out_open()?'+':'-',0);
 	ui_puts_P(38,5,PSTR(" SETUP    "),screen==SCREEN_SETUP?0:INV);
-	ui_putsn(22,0,last_song_file[0]?fs_basename(last_song_file):"",SCR_W-23,0);
+	const u8 x=1+sizeof(TITLE)-1+3;            /* after the title */
+	ui_putsn(x,0,last_song_file[0]?fs_basename(last_song_file):"",SCR_W-1-x,0);
 	const char* st;
 	if(play_mode) st = rec_mode?PSTR("RECORDING "):play_mode==PLAY_SONG?PSTR("PLAY SONG "):PSTR("PLAY PATT ");
 	else st = edit_mode?PSTR("EDIT      "):PSTR("STOPPED   ");
