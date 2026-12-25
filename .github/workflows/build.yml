@@ -1,5 +1,5 @@
-# Builds the UzeTracker SDL packages: Debian 13 (amd64), Linux AppImage (x86_64), Windows,
-# macOS and MS-DOS.
+# Builds the UzeTracker SDL packages: Debian 13 (amd64), Linux AppImages (x86_64 and
+# aarch64), Windows, macOS and MS-DOS.
 #
 # Every push and pull request builds them all: they are under "Artifacts" on the run's page.
 # Pushing a tag such as v1.3.0 also makes a release with the packages attached.
@@ -102,22 +102,52 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # built on an old system so that it also runs on older distributions; SDL is linked in
+  # built on old systems so that they also run on older distributions; SDL is linked in
   appimage:
-    name: Linux AppImage
-    runs-on: ubuntu-latest
-    container: ubuntu:22.04
+    name: Linux AppImage ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            container: ubuntu:22.04
+            tool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+            runtime_sha256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          # glibc 2.28: the oldest that GitHub's own actions (Node.js) run on
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            container: almalinux:8
+            tool_sha256: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            runtime_sha256: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
     env:
+      ARCH: ${{ matrix.arch }}
       DEBIAN_FRONTEND: noninteractive
-      TOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
-      TOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-      RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+      TOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-${{ matrix.arch }}.AppImage
+      TOOL_SHA256: ${{ matrix.tool_sha256 }}
+      RUNTIME_URL: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-${{ matrix.arch }}
+      RUNTIME_SHA256: ${{ matrix.runtime_sha256 }}
     steps:
+      # Before the checkout, which needs tar. No Wayland: there is no libdecor here, and without
+      # it windows have no title bar on GNOME. X11 works on Wayland desktops too (XWayland).
+      # PipeWire is too old for SDL here, but it also serves PulseAudio programs.
+      - name: Install dependencies (AlmaLinux)
+        if: matrix.arch == 'aarch64'
+        run: |
+          dnf install -y gcc-toolset-13-gcc-c++ cmake make curl file git tar gzip findutils \
+            pkgconf-pkg-config alsa-lib-devel pulseaudio-libs-devel libX11-devel \
+            libXext-devel libXrandr-devel libXcursor-devel libXi-devel libXfixes-devel \
+            libXScrnSaver-devel libXtst-devel mesa-libGL-devel mesa-libEGL-devel \
+            dbus-devel systemd-devel
+          echo /opt/rh/gcc-toolset-13/root/usr/bin >> "$GITHUB_PATH"
+
       - uses: actions/checkout@v7
 
       # SDL loads the X11, Wayland and sound libraries of the user's system when it starts
-      - name: Install dependencies
+      - name: Install dependencies (Ubuntu)
+        if: matrix.arch == 'x86_64'
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates cmake curl \
@@ -171,8 +201,8 @@ jobs:
           printf '%s\n' "$TOOL_SHA256  /tmp/appimagetool" "$RUNTIME_SHA256  /tmp/runtime" | sha256sum -c
           chmod +x /tmp/appimagetool
           # containers have no FUSE, so the tool has to unpack itself
-          ARCH=x86_64 VERSION=$version APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool --no-appstream \
-            --runtime-file /tmp/runtime "$app" "dist/uzetracker-sdl-$version-x86_64.AppImage"
+          VERSION=$version APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool --no-appstream \
+            --runtime-file /tmp/runtime "$app" "dist/uzetracker-sdl-$version-$ARCH.AppImage"
 
       - name: Run the AppImage
         run: |
@@ -182,7 +212,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: uzetracker-sdl-appimage-x86_64
+          name: uzetracker-sdl-appimage-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
