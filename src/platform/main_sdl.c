@@ -542,6 +542,21 @@ static void audio_init(void){
 	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,t);
 	SDL_AudioSpec spec={opt_8bit?SDL_AUDIO_U8:SDL_AUDIO_S16,1,opt_rate};
 	stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,audio_cb,NULL);
+	/* SDL uses the first sound system that answers, even one without outputs: with
+	   PipeWire running only for screen sharing it never gets to ALSA. Try the others. */
+	if(!stream && !SDL_GetHint(SDL_HINT_AUDIO_DRIVER)){
+		const char* c=SDL_GetCurrentAudioDriver();
+		char first[32];
+		snprintf(first,sizeof(first),"%s",c?c:"");
+		for(int i=0;!stream && i<SDL_GetNumAudioDrivers();i++){
+			const char* n=SDL_GetAudioDriver(i);
+			if(!strcmp(n,first) || !strcmp(n,"disk") || !strcmp(n,"dummy")) continue;
+			SDL_QuitSubSystem(SDL_INIT_AUDIO);
+			SDL_SetHint(SDL_HINT_AUDIO_DRIVER,n);
+			if(SDL_InitSubSystem(SDL_INIT_AUDIO))
+				stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,audio_cb,NULL);
+		}
+	}
 	audio_ok=stream!=NULL;
 	if(audio_ok) SDL_ResumeAudioStreamDevice(stream);
 }
@@ -800,6 +815,10 @@ int main(int argc,char** argv){
 	song_mark_saved();
 	if(convert_only) return convert(file,o_wav,o_inc,o_uzt,extra,fade);
 
+#ifdef UZT_SDL3
+	/* else sound mixers list it as "SDL Application", with the volume of any other such program */
+	SDL_SetAppMetadata("UzeTracker SDL",NULL,NULL);
+#endif
 	if(!INIT_OK(SDL_Init(SDL_INIT_VIDEO)) || !video_init()){
 		char e[256];
 		snprintf(e,sizeof(e),"%s",SDL_GetError());
@@ -818,7 +837,8 @@ int main(int argc,char** argv){
 		if(fs_exists(file)) open_any(file,false);
 		else ui_status_P(PSTR("FILE NOT FOUND"));
 		if(extra) open_any(extra,false);
-	}else if(!audio_ok) ui_status_P(PSTR("NO SOUND DEVICE"));
+	}
+	if(!audio_ok) ui_status_P(PSTR("NO SOUND DEVICE"));
 
 	kev_t ev;
 	u8 pmode=PLAY_STOP;
